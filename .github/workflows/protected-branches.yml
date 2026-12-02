@@ -1,0 +1,78 @@
+name: Protected branch CI
+
+on:
+  pull_request:
+    branches: [dev, beta, prod]
+
+permissions:
+  contents: read
+
+jobs:
+  route:
+    name: Release route and evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 .github/scripts/check-release-route.py
+
+  api:
+    name: API verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Select checks for the repository baseline
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: |
+          if [[ -f package.json && -f pnpm-lock.yaml && -f compose.yaml && -f apps/api/package.json ]]; then
+            echo 'bootstrap=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The initial policy PR may populate an otherwise empty dev branch.
+          [[ "$BASE_BRANCH" == dev ]]
+          for path in package.json pnpm-lock.yaml compose.yaml apps; do
+            if git cat-file -e "$BASE_SHA:$path" 2>/dev/null; then
+              echo 'The API foundation is already on dev.'
+              exit 1
+            fi
+          done
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              AGENTS.md|docs/*.md|.agents/skills/lead-project-manager/SKILL.md|.github/scripts/check-release-route.py|.github/workflows/protected-branches.yml) ;;
+              *) echo 'API files are required for changes outside the policy bootstrap.'; exit 1 ;;
+            esac
+          done < <(git diff --name-only --no-renames -z "$BASE_SHA" HEAD)
+          echo 'bootstrap=true' >> "$GITHUB_OUTPUT"
+      - name: Set up Node
+        if: steps.scope.outputs.bootstrap == 'false'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Set up pnpm
+        if: steps.scope.outputs.bootstrap == 'false'
+        uses: pnpm/action-setup@v4
+      - name: Install and verify
+        if: steps.scope.outputs.bootstrap == 'false'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
+          pnpm test
+      - name: Smoke test with Docker PostgreSQL
+        if: steps.scope.outputs.bootstrap == 'false'
+        run: |
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --wait --wait-timeout 60 postgres
+          cp .env.example .env
+          node --env-file=.env apps/api/dist/main.js &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true; wait "$api_pid" || true; docker compose down --volumes' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 --max-time 3 --fail --silent --show-error http://127.0.0.1:3000/health/live
+          curl --max-time 3 --fail --silent --show-error http://127.0.0.1:3000/health/ready
