@@ -62,17 +62,4 @@ jobs:
         if: steps.scope.outputs.bootstrap == 'false'
         run: |
           pnpm install --frozen-lockfile
-          pnpm typecheck
-          pnpm build
-          pnpm test
-      - name: Smoke test with Docker PostgreSQL
-        if: steps.scope.outputs.bootstrap == 'false'
-        run: |
-          trap 'docker compose down --volumes' EXIT
-          docker compose up -d --wait --wait-timeout 60 postgres
-          cp .env.example .env
-          node --env-file=.env apps/api/dist/main.js &
-          api_pid=$!
-          trap 'kill "$api_pid" 2>/dev/null || true; wait "$api_pid" || true; docker compose down --volumes' EXIT
-          curl --retry 15 --retry-connrefused --retry-delay 1 --max-time 3 --fail --silent --show-error http://127.0.0.1:3000/health/live
-          curl --max-time 3 --fail --silent --show-error http://127.0.0.1:3000/health/ready
+          pnpm verify:push

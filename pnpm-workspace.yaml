@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+
+allowBuilds:
+  esbuild@0.28.2: true
+
+# Remove when test-exclude resolves patched glob and minimatch itself.
+overrides:
+  test-exclude@8.0.0>glob: 14.0.6
+  test-exclude@8.0.0>minimatch: 11.0.10

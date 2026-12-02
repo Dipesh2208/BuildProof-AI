@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: buildproof
+      POSTGRES_USER: buildproof
+      POSTGRES_PASSWORD: performance-only
+    command:
+      ['postgres', '-c', 'shared_buffers=32MB', '-c', 'max_connections=20']
+    mem_limit: 256m
+    memswap_limit: 256m
+    read_only: true
+    shm_size: 8m
+    logging:
+      driver: none
+    volumes:
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+        tmpfs:
+          size: 4966055936
+      - type: tmpfs
+        target: /var/run/postgresql
+        tmpfs:
+          size: 8388608
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 8388608
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U buildproof -d buildproof']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    image: buildproof-api:performance
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://buildproof:performance-only@postgres:5432/buildproof
+    mem_limit: 128m
+    memswap_limit: 128m
+    read_only: true
+    shm_size: 8m
+    logging:
+      driver: none
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health/ready').then(response => { process.exitCode = response.status === 200 ? 0 : 1 })",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  k6:
+    # The upstream k6 release image uses Alpine.
+    image: grafana/k6:2.4.0
+    command: ['run', '/checks/health.js']
+    volumes:
+      - ./performance/health.js:/checks/health.js:ro
