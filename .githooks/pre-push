@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+checked_out=$(git rev-parse HEAD)
+verify=false
+while read -r local_ref local_oid remote_ref remote_oid; do
+  [ "$local_ref" = "(delete)" ] && continue
+  if [ "$local_oid" != "$checked_out" ]; then
+    printf 'Push blocked: check out the commit you want to push and push it separately.\n' >&2
+    exit 1
+  fi
+  verify=true
+done
+
+[ "$verify" = true ] || exit 0
+if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+  printf 'Push blocked: commit or stash pending changes so checks run against the commit being pushed.\n' >&2
+  exit 1
+fi
+
+pnpm verify:push

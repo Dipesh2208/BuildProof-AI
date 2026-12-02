@@ -1,0 +1,24 @@
+{
+  "name": "buildproof-ai",
+  "private": true,
+  "packageManager": "pnpm@11.16.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @buildproof/api dev",
+    "build": "pnpm --filter @buildproof/api build",
+    "start": "pnpm --filter @buildproof/api start",
+    "lint": "pnpm --filter @buildproof/api lint",
+    "typecheck": "pnpm --filter @buildproof/api typecheck",
+    "test": "pnpm --filter @buildproof/api test",
+    "format:check": "prettier --check .prettierrc.json package.json pnpm-workspace.yaml \"compose*.yaml\" \"apps/api/*.{json,mjs}\" apps/api/test/tsconfig.json \"apps/api/{src,test}/**/*.ts\" \"performance/*.{js,mjs}\" \".github/workflows/*.yml\"",
+    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm build && pnpm test",
+    "verify:performance": "node performance/run.mjs",
+    "verify:push": "pnpm verify && pnpm verify:performance",
+    "setup:hooks": "git config --local core.hooksPath .githooks"
+  },
+  "devDependencies": {
+    "prettier": "3.10.1"
+  }
+}
